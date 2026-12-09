@@ -1,36 +1,40 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+  pull_request:
 jobs:
   test:
-    name: Node ${{ matrix.node }}, Mongo ${{ matrix.mongodb-version }}, on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: Node ${{ matrix.node }}, MongoDB ${{ matrix.mongodb }}, mongoose ${{ matrix.mongoose }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        node: [16, 18, 20]
-        mongodb-version: [4.0, 4.2, 4.4, 5.0, 6.0]
+        node: [22, 24, 26]
+        mongodb: ["7.0", "8.0"]
+        mongoose: [7, 8, 9]
+        include:
+          # oldest combination medici still claims to support
+          - { node: 20, mongodb: "6.0", mongoose: 5 }
+          - { node: 20, mongodb: "6.0", mongoose: 6 }
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js v${{ matrix.node }}
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
 
-      - name: Start MongoDB v${{ matrix.mongodb-version }}
-        uses: supercharge/mongodb-github-action@1.8.0
+      - name: Start MongoDB v${{ matrix.mongodb }}
+        uses: supercharge/mongodb-github-action@1.12.1
         with:
-          mongodb-version: ${{ matrix.mongodb-version }}
+          mongodb-version: ${{ matrix.mongodb }}
           mongodb-replica-set: test-rs
 
       # ignoring scripts to not install mongodb-memory-server
       - run: npm ci --ignore-scripts
-      - run: npm run ci
-      - run: npm run ci-mongoose5
-      - run: npm run ci-mongoose6
-      - run: npm run ci-mongoose7
-      - run: npm run ci-mongoose8
-      # mongoose 9 requires Node >= 20, so skip this step on older Node versions
-      - if: matrix.node >= 20
-        run: npm run ci-mongoose9
+      - run: npm run build
+      - run: npm run test:types
+      - run: npm i mongoose@${{ matrix.mongoose }}
+      - run: npm run test:code
