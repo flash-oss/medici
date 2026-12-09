@@ -1,25 +1,29 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+  pull_request:
 jobs:
   test:
     name: Node ${{ matrix.node }}, Mongo ${{ matrix.mongodb-version }}, on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        node: [16, 18, 20]
-        mongodb-version: [4.0, 4.2, 4.4, 5.0, 6.0]
+        node: [16, 18, 20, 22, 24]
+        mongodb-version: ["4.0", "4.2", "4.4", "5.0", "6.0", "7.0", "8.0"]
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js v${{ matrix.node }}
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
 
       - name: Start MongoDB v${{ matrix.mongodb-version }}
-        uses: supercharge/mongodb-github-action@1.8.0
+        uses: supercharge/mongodb-github-action@1.12.1
         with:
           mongodb-version: ${{ matrix.mongodb-version }}
           mongodb-replica-set: test-rs
@@ -30,7 +34,8 @@ jobs:
       - run: npm run ci-mongoose5
       - run: npm run ci-mongoose6
       - run: npm run ci-mongoose7
-      - run: npm run ci-mongoose8
-      # mongoose 9 requires Node >= 20, so skip this step on older Node versions
-      - if: matrix.node >= 20
+      - if: matrix.mongodb-version >= 4.2
+        run: npm run ci-mongoose8
+      # mongoose 9 requires Node >= 20 and MongoDB >= 4.4, so skip this step on older versions
+      - if: matrix.node >= 20 && matrix.mongodb-version >= 4.4
         run: npm run ci-mongoose9
