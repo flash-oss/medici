@@ -34,7 +34,8 @@ jobs:
       - run: npm run ci-mongoose5
       - run: npm run ci-mongoose6
       - run: npm run ci-mongoose7
-      - run: npm run ci-mongoose8
+      - if: matrix.mongodb-version >= 4.2
+        run: npm run ci-mongoose8
       # mongoose 9 requires Node >= 20 and MongoDB >= 4.4, so skip this step on older versions
       - if: matrix.node >= 20 && matrix.mongodb-version >= 4.4
         run: npm run ci-mongoose9
