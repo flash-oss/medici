@@ -398,7 +398,11 @@ describe("book", function () {
 
     it("should refresh an old balance snapshot when there are no new entries", async () => {
       const howOften = 50; // milliseconds
-      const book = new Book("MyBook-balance-snapshot-idle", { balanceSnapshotSec: howOften / 1000 });
+      // A long expiry keeps MongoDB's TTL monitor from removing the snapshots in the middle of the test.
+      const book = new Book("MyBook-balance-snapshot-idle", {
+        balanceSnapshotSec: howOften / 1000,
+        expireBalanceSnapshotSec: 60,
+      });
 
       await addBalance(book);
       await book.balance({ account: "Assets" });
@@ -417,7 +421,10 @@ describe("book", function () {
 
     it("should not refresh an old balance snapshot from a query with a date range", async () => {
       const howOften = 50; // milliseconds
-      const book = new Book("MyBook-balance-snapshot-idle-range", { balanceSnapshotSec: howOften / 1000 });
+      const book = new Book("MyBook-balance-snapshot-idle-range", {
+        balanceSnapshotSec: howOften / 1000,
+        expireBalanceSnapshotSec: 60,
+      });
 
       await addBalance(book);
       await book.balance({ account: "Assets" });
