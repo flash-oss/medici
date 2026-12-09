@@ -129,64 +129,69 @@ export class Book<U extends ITransaction = ITransaction, J extends IJournal = IJ
     if (result) {
       balance += parseFloat(result.balance.toFixed(this.precision));
       notes += result.notes;
-
-      // We can do snapshots only if there is at least one entry for this balance
-      if (this.balanceSnapshotSec && result.lastTransactionId) {
-        // It's the first (ever?) snapshot for this balance. We just need to save whatever we've just aggregated
-        // so that the very next balance query would use cached snapshot.
-        if (!balanceSnapshot) {
-          await snapshotBalance(
-            {
-              book: this.name,
-              account: accountForBalanceSnapshot,
-              meta,
-              transaction: result.lastTransactionId,
-              balance,
-              notes,
-              expireInSec: this.expireBalanceSnapshotSec,
-            } as IBalance & { expireInSec: number },
-            options
-          );
-        } else {
-          // There is a snapshot already. But let's check if it's too old.
-          const isSnapshotObsolete = Date.now() > balanceSnapshot.createdAt.getTime() + this.balanceSnapshotSec * 1000;
-          // If it's too old we would need to cache another snapshot.
-          if (isSnapshotObsolete) {
-            delete parsedQuery._id;
-            const match = { $match: parsedQuery };
-
-            // Important! We are going to recalculate the entire balance from the day one.
-            // Since this operation can take seconds (if you have millions of documents)
-            // we better run this query IN THE BACKGROUND.
-            // If this exact balance query would be executed multiple times at the same second we might end up with
-            // multiple snapshots in the database. Which is fine. The chance of this happening is low.
-            // Our main goal here is not to delay this .balance() method call. The tradeoff is that
-            // database will use 100% CPU for few (milli)seconds, which is fine. It's all fine (C)
-            transactionModel.collection
-              .aggregate([match, GROUP], options)
-              .toArray()
-              .then((results) => {
-                const resultFull = results[0];
-                return snapshotBalance(
-                  {
-                    book: this.name,
-                    account: accountForBalanceSnapshot,
-                    meta,
-                    transaction: resultFull.lastTransactionId,
-                    balance: parseFloat(resultFull.balance.toFixed(this.precision)),
-                    notes: resultFull.notes,
-                    expireInSec: this.expireBalanceSnapshotSec,
-                  } as IBalance & { expireInSec: number },
-                  options
-                );
-              })
-              .catch((error) => {
-                console.error("medici: Couldn't do background balance snapshot.", error);
-              });
-          }
-        }
-      }
     }
+
+    // Keep the snapshot fresh even when the account has no new entries.
+    // Otherwise it expires and the next balance call has to sum up the whole ledger again.
+    // Queries with a date or transaction id range are skipped, because they don't cover the whole ledger.
+    const isRangeQuery = Boolean(query.start_date || query.end_date || query.start_tx_id || query.end_tx_id);
+    const canSnapshot = result || (balanceSnapshot && !isRangeQuery);
+    if (!this.balanceSnapshotSec || !canSnapshot) return { balance, notes };
+
+    // It's the first (ever?) snapshot for this balance. We just need to save whatever we've just aggregated
+    // so that the very next balance query would use cached snapshot.
+    if (!balanceSnapshot) {
+      await snapshotBalance(
+        {
+          book: this.name,
+          account: accountForBalanceSnapshot,
+          meta,
+          transaction: result.lastTransactionId,
+          balance,
+          notes,
+          expireInSec: this.expireBalanceSnapshotSec,
+        } as IBalance & { expireInSec: number },
+        options
+      );
+      return { balance, notes };
+    }
+
+    // There is a snapshot already. But let's check if it's too old.
+    const isSnapshotObsolete = Date.now() > balanceSnapshot.createdAt.getTime() + this.balanceSnapshotSec * 1000;
+    if (!isSnapshotObsolete) return { balance, notes };
+
+    // It's too old, so we need to cache another snapshot.
+    delete parsedQuery._id;
+    const fullMatch = { $match: parsedQuery };
+
+    // Important! We are going to recalculate the entire balance from the day one.
+    // Since this operation can take seconds (if you have millions of documents)
+    // we better run this query IN THE BACKGROUND.
+    // If this exact balance query would be executed multiple times at the same second we might end up with
+    // multiple snapshots in the database. Which is fine. The chance of this happening is low.
+    // Our main goal here is not to delay this .balance() method call. The tradeoff is that
+    // database will use 100% CPU for few (milli)seconds, which is fine. It's all fine (C)
+    transactionModel.collection
+      .aggregate([fullMatch, GROUP], options)
+      .toArray()
+      .then((results) => {
+        const resultFull = results[0];
+        return snapshotBalance(
+          {
+            book: this.name,
+            account: accountForBalanceSnapshot,
+            meta,
+            transaction: resultFull.lastTransactionId,
+            balance: parseFloat(resultFull.balance.toFixed(this.precision)),
+            notes: resultFull.notes,
+            expireInSec: this.expireBalanceSnapshotSec,
+          } as IBalance & { expireInSec: number },
+          options
+        );
+      })
+      .catch((error) => {
+        console.error("medici: Couldn't do background balance snapshot.", error);
+      });
 
     return { balance, notes };
   }
