@@ -396,6 +396,48 @@ describe("book", function () {
       expect(snapshots[1].balance).to.equal(-2400);
     });
 
+    it("should refresh an old balance snapshot when there are no new entries", async () => {
+      const howOften = 50; // milliseconds
+      // A long expiry keeps MongoDB's TTL monitor from removing the snapshots in the middle of the test.
+      const book = new Book("MyBook-balance-snapshot-idle", {
+        balanceSnapshotSec: howOften / 1000,
+        expireBalanceSnapshotSec: 60,
+      });
+
+      await addBalance(book);
+      await book.balance({ account: "Assets" });
+      let snapshots = await balanceModel.find({ account: "Assets", book: book.name });
+      expect(snapshots.length).to.equal(1);
+
+      await delay(howOften + 1); // wait long enough for the snapshot to become old
+      const { balance } = await book.balance({ account: "Assets" });
+      expect(balance).to.equal(-1200);
+      await delay(100); // wait until the full balance snapshot is recalculated in the background
+      // Should be two snapshots now.
+      snapshots = await balanceModel.find({ account: "Assets", book: book.name });
+      expect(snapshots.length).to.equal(2);
+      expect(snapshots[1].balance).to.equal(-1200);
+    });
+
+    it("should not refresh an old balance snapshot from a query with a date range", async () => {
+      const howOften = 50; // milliseconds
+      const book = new Book("MyBook-balance-snapshot-idle-range", {
+        balanceSnapshotSec: howOften / 1000,
+        expireBalanceSnapshotSec: 60,
+      });
+
+      await addBalance(book);
+      await book.balance({ account: "Assets" });
+
+      await delay(howOften + 1); // wait long enough for the snapshot to become old
+      await book.balance({ account: "Assets", start_date: new Date("2000-01-01") });
+      await delay(100); // a background recalculation would have finished by now
+      // Should still be one snapshot.
+      const snapshots = await balanceModel.find({ account: "Assets", book: book.name });
+      expect(snapshots.length).to.equal(1);
+      expect(snapshots[0].balance).to.equal(-1200);
+    });
+
     it("should not do balance snapshots if turned off", async () => {
       const book = new Book("MyBook-balance-snapshot-off", { balanceSnapshotSec: 0 });
       await addBalance(book);

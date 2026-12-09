@@ -37,12 +37,12 @@ export function parseBalanceQuery(
   }
 
   if (start_tx_id || end_tx_id) {
-    const q : { $gt?: Types.ObjectId; $lte?: Types.ObjectId; } = {};
+    const q: { $gt?: Types.ObjectId; $lte?: Types.ObjectId } = {};
     if (start_tx_id) {
-      q.$gt = start_tx_id
+      q.$gt = start_tx_id;
     }
     if (end_tx_id) {
-      q.$lte = end_tx_id
+      q.$lte = end_tx_id;
     }
     filterQuery["_id"] = q;
   }
